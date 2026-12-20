@@ -9,8 +9,14 @@
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
     <title>OSN MANAGER</title>
   </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+  <body style="margin:0;font-family:Tahoma,Arial,sans-serif;background:#0A0C10;color:#38B6F0">
+    <div id="root">
+      <div style="min-height:100vh;display:grid;place-content:center;text-align:center;padding:2rem;gap:.5rem">
+        <h1 style="margin:0">OSN MANAGER</h1>
+        <p style="color:#E8EEF4">جارٍ التحميل… إذا بقيت هذه الرسالة، فملفات التطبيق لم تُبنَ أو لم تُحمَّل بعد.</p>
+        <noscript><p style="color:#C9A24A">يجب تفعيل JavaScript لتشغيل التطبيق.</p></noscript>
+      </div>
+    </div>
+    <script type="module" src="./src/main.tsx"></script>
   </body>
 </html>
