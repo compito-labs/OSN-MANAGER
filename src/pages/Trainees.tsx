@@ -1,69 +1,184 @@
-import { useState, type FormEvent } from 'react';
-import { put } from '../database/db';
-import { CATEGORIES, STATUSES, type Attendance, type Trainee } from '../types';
-import { shrink } from '../utils/image';
+import { useState, type ChangeEvent, type FormEvent } from 'react';
+import { Icon } from '../components/Icon';
+import { Avatar, Empty, Field, Loading, Modal } from '../components/ui';
+import { useApp } from '../hooks/useApp';
+import { useLive } from '../hooks/useLive';
+import { categoryForBirthYear, listCategories } from '../services/categoryService';
+import { createTrainee, listTrainees, setTraineeStatus, updateTrainee, type TraineeInput } from '../services/traineeService';
+import type { Category, Gender, Trainee } from '../types';
+import { birthYear, formatDate, isISODate, todayISO } from '../utils/dates';
+import { AppError, type FieldErrors } from '../utils/errors';
+import { resizeImage } from '../utils/image';
 
-interface Props { trainees: Trainee[]; attendance: Attendance[]; reload: () => Promise<void>; }
-const blank = (): Trainee => ({ id: '', number: '', name: '', birth: '', gender: 'M', parent: '', phone: '', category: 'U09', archived: false });
-
-export default function Trainees({ trainees, attendance, reload }: Props) {
-  const [form, setForm] = useState<Trainee>();
+export default function Trainees() {
+  const { t, lang, toast, errMsg } = useApp();
+  const { data, error } = useLive(async () => ({ trainees: await listTrainees(), cats: await listCategories() }), []);
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('');
-  const [archived, setArchived] = useState(false);
-  const set = (p: Partial<Trainee>) => setForm(f => f && { ...f, ...p });
-
-  async function save(e: FormEvent) {
-    e.preventDefault();
-    if (!form?.name.trim()) return;
-    const next = Math.max(0, ...trainees.map(t => Number(t.number.split('-')[1]) || 0)) + 1;
-    try {
-      await put('trainees', [{ ...form, name: form.name.trim(), id: form.id || crypto.randomUUID(), number: form.number || `OSN-${String(next).padStart(4, '0')}` }]);
-      await reload();
-      setForm(undefined);
-    } catch (err) { alert('تعذر الحفظ: ' + err); }
-  }
-
-  if (form) return (
-    <form className="card" onSubmit={save}>
-      <label>الاسم الكامل<input required value={form.name} onChange={e => set({ name: e.target.value })} /></label>
-      <label>تاريخ الميلاد<input type="date" required value={form.birth} onChange={e => {
-        const c = CATEGORIES.find(c => c.years.includes(Number(e.target.value.slice(0, 4))));
-        set({ birth: e.target.value, ...(c && { category: c.id }) });
-      }} /></label>
-      <label>الجنس<select value={form.gender} onChange={e => set({ gender: e.target.value as 'M' | 'F' })}><option value="M">ذكر</option><option value="F">أنثى</option></select></label>
-      <label>الفئة<select value={form.category} onChange={e => set({ category: e.target.value })}>{CATEGORIES.map(c => <option key={c.id}>{c.id}</option>)}</select></label>
-      <label>ولي الأمر<input value={form.parent} onChange={e => set({ parent: e.target.value })} /></label>
-      <label>الهاتف<input type="tel" value={form.phone} onChange={e => set({ phone: e.target.value })} /></label>
-      <label>الصورة<input type="file" accept="image/*" onChange={async e => {
-        const f = e.target.files?.[0];
-        if (f) set({ photo: await shrink(f) });
-      }} /></label>
-      <button>حفظ</button>
-      <button type="button" onClick={() => setForm(undefined)}>إلغاء</button>
-      {form.id && <>
-        <h3>سجل الحضور</h3>
-        {attendance.filter(a => a.traineeId === form.id).sort((a, b) => b.date.localeCompare(a.date)).map(a => <p key={a.id}>{a.date} — {STATUSES[a.status]}</p>)}
-      </>}
-    </form>
+  const [status, setStatus] = useState('active');
+  const [editing, setEditing] = useState<Trainee | 'new' | null>(null);
+  if (!data) return <Loading error={error} />;
+  const { trainees, cats } = data;
+  const code = (id: string) => cats.find((c) => c.id === id)?.code ?? '—';
+  const needle = q.trim().toLowerCase();
+  const list = trainees.filter(
+    (x) =>
+      (!status || x.status === status) &&
+      (!cat || x.categoryId === cat) &&
+      (!needle || x.fullName.toLowerCase().includes(needle) || x.regNumber.toLowerCase().includes(needle) || x.parentPhone.includes(needle)),
   );
 
-  const list = trainees.filter(t => t.archived === archived && (!cat || t.category === cat) && `${t.name} ${t.number} ${t.phone}`.toLowerCase().includes(q.toLowerCase()));
+  async function toggle(x: Trainee) {
+    const archiving = x.status === 'active';
+    if (archiving && !window.confirm(t('trainees.archiveConfirm'))) return;
+    try {
+      await setTraineeStatus(x.id, archiving ? 'archived' : 'active');
+      toast(t(archiving ? 'trainees.archived' : 'trainees.restored'));
+    } catch (e) {
+      toast(errMsg(e), 'warn');
+    }
+  }
+
   return (
     <>
-      <button onClick={() => setForm(blank())}>+ متدرب جديد</button>
-      <input placeholder="بحث بالاسم أو الرقم أو الهاتف" value={q} onChange={e => setQ(e.target.value)} />
-      <select value={cat} onChange={e => setCat(e.target.value)}><option value="">كل الفئات</option>{CATEGORIES.map(c => <option key={c.id}>{c.id}</option>)}</select>
-      <label className="inline"><input type="checkbox" checked={archived} onChange={e => setArchived(e.target.checked)} />المؤرشفون</label>
-      {!list.length && <p>لا توجد نتائج.</p>}
-      {list.map(t => (
-        <div className="card row" key={t.id}>
-          {t.photo && <img src={t.photo} alt="" />}
-          <span><b>{t.name}</b><small>{t.number} · {t.category}</small></span>
-          <button onClick={() => setForm(t)}>تعديل</button>
-          <button onClick={async () => { await put('trainees', [{ ...t, archived: !t.archived }]); await reload(); }}>{t.archived ? 'استرجاع' : 'أرشفة'}</button>
-        </div>
-      ))}
+      <div className="page-head">
+        <h1>{t('nav.trainees')} <small className="muted">({list.length})</small></h1>
+        <button className="btn primary" onClick={() => setEditing('new')}><Icon name="plus" /> {t('trainees.add')}</button>
+      </div>
+      <div className="filters card">
+        <div className="search"><Icon name="search" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('trainees.searchPh')} aria-label={t('common.search')} /></div>
+        <select value={cat} onChange={(e) => setCat(e.target.value)} aria-label={t('f.category')}>
+          <option value="">{t('common.all')} — {t('f.category')}</option>
+          {cats.map((c) => <option key={c.id} value={c.id}>{c.code}</option>)}
+        </select>
+        <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label={t('f.status')}>
+          <option value="">{t('common.all')} — {t('f.status')}</option>
+          <option value="active">{t('status.active')}</option>
+          <option value="archived">{t('status.archived')}</option>
+        </select>
+      </div>
+
+      {list.length === 0 && <Empty text={t('trainees.noResults')} />}
+      <div className="list">
+        {list.map((x) => (
+          <div className="row card" key={x.id}>
+            <Avatar name={x.fullName} src={x.photo} />
+            <div className="grow">
+              <b>{x.fullName}</b>
+              <small>{x.regNumber} · {code(x.categoryId)} · {formatDate(x.birthDate, lang)}</small>
+            </div>
+            <span className={`badge ${x.status}`}>{t(`status.${x.status}`)}</span>
+            <button className="icon-btn" onClick={() => setEditing(x)} aria-label={t('common.edit')} title={t('common.edit')}><Icon name="edit" /></button>
+            <button className="icon-btn" onClick={() => toggle(x)} aria-label={x.status === 'active' ? t('common.archive') : t('common.restore')} title={x.status === 'active' ? t('common.archive') : t('common.restore')}>
+              <Icon name={x.status === 'active' ? 'archive' : 'refresh'} />
+            </button>
+          </div>
+        ))}
+      </div>
+
+      {editing && <TraineeForm initial={editing === 'new' ? null : editing} cats={cats} onClose={() => setEditing(null)} />}
     </>
+  );
+}
+
+function TraineeForm({ initial, cats, onClose }: { initial: Trainee | null; cats: Category[]; onClose: () => void }) {
+  const { t, toast, errMsg } = useApp();
+  const [f, setF] = useState<TraineeInput>(() =>
+    initial
+      ? {
+          fullName: initial.fullName, birthDate: initial.birthDate, gender: initial.gender, parentName: initial.parentName,
+          parentPhone: initial.parentPhone, phone: initial.phone, categoryId: initial.categoryId, joinDate: initial.joinDate, photo: initial.photo,
+        }
+      : { fullName: '', birthDate: '', gender: 'male', parentName: '', parentPhone: '', phone: '', categoryId: '', joinDate: todayISO() },
+  );
+  const [fee, setFee] = useState(initial?.monthlyFee !== undefined ? String(initial.monthlyFee) : '');
+  const [catTouched, setCatTouched] = useState(!!initial);
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [busy, setBusy] = useState(false);
+  const set = <K extends keyof TraineeInput>(k: K, v: TraineeInput[K]) => setF((p) => ({ ...p, [k]: v }));
+
+  function onBirth(v: string) {
+    setF((p) => {
+      const next = { ...p, birthDate: v };
+      if (!catTouched && isISODate(v)) {
+        const c = categoryForBirthYear(cats, birthYear(v));
+        if (c) next.categoryId = c.id;
+      }
+      return next;
+    });
+  }
+
+  async function onPhoto(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      set('photo', await resizeImage(file));
+    } catch (err) {
+      toast(errMsg(err), 'warn');
+    }
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setErrors({});
+    try {
+      const input: TraineeInput = { ...f, monthlyFee: fee.trim() === '' ? undefined : Number(fee) };
+      if (initial) await updateTrainee(initial.id, input);
+      else await createTrainee(input);
+      toast(t('trainees.saved'));
+      onClose();
+    } catch (err) {
+      if (err instanceof AppError) setErrors(err.fields);
+      toast(errMsg(err), 'warn');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const suggested = isISODate(f.birthDate) ? categoryForBirthYear(cats, birthYear(f.birthDate)) : undefined;
+  return (
+    <Modal title={initial ? t('trainees.edit') : t('trainees.add')} onClose={onClose} wide>
+      <form onSubmit={submit} className="form" noValidate>
+        <div className="photo-pick">
+          <Avatar name={f.fullName || '?'} src={f.photo} size={84} />
+          <div>
+            <label className="btn ghost"><Icon name="upload" /> {t('trainees.photoChoose')}<input type="file" accept="image/*" hidden onChange={onPhoto} /></label>
+            {f.photo && <button type="button" className="btn ghost" onClick={() => set('photo', undefined)}>{t('trainees.photoRemove')}</button>}
+          </div>
+        </div>
+        {initial && <Field label={t('f.regNumber')}><input value={initial.regNumber} readOnly dir="ltr" /></Field>}
+        <Field label={t('f.fullName')} error={errors.fullName}><input value={f.fullName} onChange={(e) => set('fullName', e.target.value)} autoComplete="off" /></Field>
+        <div className="cols">
+          <Field label={t('f.birthDate')} error={errors.birthDate}><input type="date" value={f.birthDate} onChange={(e) => onBirth(e.target.value)} /></Field>
+          <Field label={t('f.gender')} error={errors.gender}>
+            <select value={f.gender} onChange={(e) => set('gender', e.target.value as Gender)}>
+              <option value="male">{t('gender.male')}</option>
+              <option value="female">{t('gender.female')}</option>
+            </select>
+          </Field>
+        </div>
+        <div className="cols">
+          <Field label={t('f.category')} error={errors.categoryId} hint={suggested ? `${t('trainees.suggested')}: ${suggested.code}` : f.birthDate ? t('trainees.noCategoryMatch') : undefined}>
+            <select value={f.categoryId} onChange={(e) => { setCatTouched(true); set('categoryId', e.target.value); }}>
+              <option value="">—</option>
+              {cats.filter((c) => c.active || c.id === f.categoryId).map((c) => <option key={c.id} value={c.id}>{c.code} ({c.birthYearFrom}–{c.birthYearTo})</option>)}
+            </select>
+          </Field>
+          <Field label={t('f.joinDate')} error={errors.joinDate}><input type="date" value={f.joinDate} onChange={(e) => set('joinDate', e.target.value)} /></Field>
+        </div>
+        <Field label={t('f.parentName')} error={errors.parentName}><input value={f.parentName} onChange={(e) => set('parentName', e.target.value)} /></Field>
+        <div className="cols">
+          <Field label={t('f.parentPhone')} error={errors.parentPhone}><input type="tel" dir="ltr" value={f.parentPhone} onChange={(e) => set('parentPhone', e.target.value)} /></Field>
+          <Field label={t('f.phone')} error={errors.phone}><input type="tel" dir="ltr" value={f.phone} onChange={(e) => set('phone', e.target.value)} /></Field>
+        </div>
+        <Field label={t('f.monthlyFee')} error={errors.monthlyFee} hint={t('trainees.feeHint')}><input type="number" min="0" step="any" dir="ltr" value={fee} onChange={(e) => setFee(e.target.value)} /></Field>
+        <div className="actions">
+          <button type="button" className="btn ghost" onClick={onClose}>{t('common.cancel')}</button>
+          <button className="btn primary" disabled={busy}>{t('common.save')}</button>
+        </div>
+      </form>
+    </Modal>
   );
 }
