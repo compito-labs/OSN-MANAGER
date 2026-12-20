@@ -1,1 +1,35 @@
-{"name":"osn-manager","private":true,"version":"0.1.0","type":"module","scripts":{"dev":"vite","build":"tsc --noEmit && vite build","preview":"vite preview"},"dependencies":{"react":"18.3.1","react-dom":"18.3.1"},"devDependencies":{"@types/react":"18.3.12","@types/react-dom":"18.3.1","@vitejs/plugin-react":"4.3.4","typescript":"5.6.3","vite":"5.4.11"}}
+{
+  "name": "osn-manager",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "icons": "node scripts/generate-icons.mjs",
+    "dev": "npm run icons && vite",
+    "build": "npm run icons && tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "selftest": "tsx scripts/selftest.ts",
+    "test:browser": "node scripts/run-browser-test.mjs",
+    "test": "npm run selftest && npm run test:browser"
+  },
+  "dependencies": {
+    "jspdf": "2.5.2",
+    "qrcode": "1.5.4",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.10.2",
+    "@types/qrcode": "1.5.5",
+    "@types/react": "18.3.12",
+    "@types/react-dom": "18.3.1",
+    "@vitejs/plugin-react": "4.3.4",
+    "esbuild": "0.21.5",
+    "playwright": "1.49.1",
+    "tsx": "4.19.2",
+    "typescript": "5.6.3",
+    "vite": "5.4.11",
+    "vite-plugin-pwa": "0.21.1"
+  }
+}
